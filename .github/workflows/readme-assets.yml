@@ -1,0 +1,331 @@
+name: readme-assets
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/readme-assets.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser and fonts
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y fonts-noto-cjk fonts-noto-color-emoji
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Write build files
+        run: |
+          mkdir -p .readme_build assets/screenshots
+          cat > .readme_build/banner.html <<'BANNER_EOF'
+          <!DOCTYPE html>
+          <html><head><meta charset="utf-8">
+          <style>
+          *{margin:0;padding:0;box-sizing:border-box}
+          body{width:1200px;height:400px;background:transparent;font-family:"Noto Sans CJK KR","Noto Sans CJK JP",sans-serif}
+          .card{position:absolute;inset:0;border-radius:28px;overflow:hidden;
+            background:radial-gradient(circle at 100% 0%,#dffcef 0,transparent 42%),linear-gradient(115deg,#f5f8ff 0%,#eef3ff 55%,#eafaf5 100%);border:1px solid #dce5f8}
+          .curves{position:absolute;inset:0}
+          .logo{position:absolute;left:72px;top:78px;width:150px;height:150px;border-radius:34px;background:#fff;
+            box-shadow:0 14px 34px rgba(72,109,167,.18),0 2px 6px rgba(72,109,167,.08);display:flex;align-items:center;justify-content:center}
+          .copy{position:absolute;left:262px;top:72px}
+          .tag{font:700 17px/1 "Noto Sans CJK KR",sans-serif;letter-spacing:.28em;color:#5a6cee}
+          h1{margin-top:14px;font-weight:900;font-size:82px;line-height:1.05;letter-spacing:-.035em;color:#22345a;white-space:nowrap}
+          h1 span{color:#5a6cee}
+          h1 i{font-style:normal;color:#ff6b8a;font-size:64px;vertical-align:14px;margin-left:10px;font-weight:700}
+          .sub{margin-top:16px;font-size:24px;color:#5c7193}
+          .rule{position:absolute;left:72px;top:282px;width:560px;height:1px;background:#d3ddf2}
+          .ko{position:absolute;left:72px;top:306px;font-size:19px;color:#5c7193;font-weight:500}
+          .ko b{color:#5a6cee;font-weight:700}
+          .chips{position:absolute;left:72px;top:344px;display:flex;gap:8px}
+          .chips i{font-style:normal;font-size:14px;color:#4b5cbf;background:#fff;border:1px solid #d9e2fa;border-radius:99px;padding:5px 13px}
+          .mascot{position:absolute;right:70px;top:36px;width:330px;height:320px;display:flex;align-items:center;justify-content:center}
+          .mascot img{width:310px;filter:drop-shadow(0 18px 22px rgba(90,120,168,.25))}
+          .glow{position:absolute;right:60px;top:40px;width:360px;height:320px;border-radius:50%;background:radial-gradient(circle,#ffffff 0,#ffffffaa 35%,transparent 70%)}
+          </style></head><body>
+          <div class="card">
+            <svg class="curves" width="1200" height="400" viewBox="0 0 1200 400">
+              <g fill="none" stroke="#d4def3" stroke-width="1.5">
+                <path d="M760 400 V250 Q760 200 810 200 H900 Q950 200 950 150 V90 Q950 40 1000 40 H1200"/>
+                <path d="M840 400 V320 Q840 280 880 280 H1010 Q1050 280 1050 240 V170 Q1050 130 1090 130 H1200"/>
+              </g>
+              <!-- glucose dots: measured readings only, not connected -->
+
+              <g fill="#3cc8a0" opacity=".3"><circle cx="1150" cy="330" r="7"/><circle cx="1122" cy="356" r="5"/></g>
+              <text x="1120" y="70" font-size="28" fill="#ff8fa6">♥</text>
+            </svg>
+
+            <div class="logo">
+              <svg width="92" height="100" viewBox="0 0 92 100">
+                <defs>
+                  <linearGradient id="dr" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ff9aa8"/><stop offset=".55" stop-color="#f2556f"/><stop offset="1" stop-color="#d93a57"/></linearGradient>
+                </defs>
+                <path d="M46 4 C46 4 10 46 10 66 A36 34 0 0 0 82 66 C82 46 46 4 46 4Z" fill="url(#dr)"/>
+                <ellipse cx="31" cy="56" rx="7" ry="11" fill="#fff" opacity=".45" transform="rotate(20 31 56)"/>
+                <path d="M22 70 H36 L41 60 L48 80 L54 66 H70" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+
+            <div class="copy">
+              <div class="tag">STREAMLIT · GEMINI · BILINGUAL</div>
+              <h1>Gluco<span>Bridge</span></h1>
+              <div class="sub">Blood Glucose &amp; Lifestyle Journal</div>
+            </div>
+
+            <div class="rule"></div>
+            <div class="ko">나의 혈당 기록, <b>더 쉽게 이해하기.</b></div>
+            <div class="chips"><i>혈당·HbA1c 기록</i><i>조건별 통계</i><i>AI 설명</i><i>진료 리포트</i><i>습관 커뮤니티</i></div>
+
+            <div class="glow"></div>
+            <div class="mascot"><img src="../assets/mascot.png" alt=""></div>
+          </div>
+          </body></html>
+          BANNER_EOF
+          cat > .readme_build/capture.py <<'CAPTURE_EOF'
+          import re, time, pathlib
+          from playwright.sync_api import sync_playwright
+
+          BASE = "https://glucobridge-seeun.streamlit.app"
+          OUT = pathlib.Path("assets/screenshots"); OUT.mkdir(parents=True, exist_ok=True)
+          HIDE = 'header[data-testid="stHeader"],[data-testid="stToolbar"],[data-testid="stDecoration"]{display:none!important}'
+
+          def wake(page, ready_text):
+              page.goto(BASE + "/", wait_until="domcontentloaded")
+              deadline = time.time() + 300
+              while time.time() < deadline:
+                  page.wait_for_timeout(5000)
+                  btn = page.get_by_text("Yes, get this app back up!")
+                  if btn.count():
+                      btn.first.click(); continue
+                  if "GlucoBridge" in (page.title() or ""):
+                      break
+              page.goto(BASE + "/~/+/", wait_until="domcontentloaded")
+              page.get_by_text(ready_text).first.wait_for(timeout=180000)
+              page.add_style_tag(content=HIDE)
+              page.wait_for_timeout(3000)
+
+          SCROLL_BY = """(e, o) => { e.scrollIntoView({block: 'start'}); const s = document.querySelector('[data-testid="stMain"]') || document.scrollingElement; s.scrollTop += o; }"""
+          SCROLL_TOP = """() => { const s = document.querySelector('[data-testid="stMain"]') || document.scrollingElement; s.scrollTop = 0; }"""
+
+          def top(page, selector, offset=0):
+              page.locator(selector).first.evaluate(SCROLL_BY, offset)
+              page.wait_for_timeout(1500)
+
+          def nav(page, label):
+              page.locator(".st-key-navigation").get_by_role("button", name=re.compile(label)).click()
+              page.wait_for_timeout(4000)
+
+          with sync_playwright() as p:
+              b = p.chromium.launch()
+              bp = b.new_page(viewport={"width": 1200, "height": 400}, device_scale_factor=1.5)
+              bp.goto(pathlib.Path(".readme_build/banner.html").resolve().as_uri()); bp.wait_for_timeout(800)
+              bp.screenshot(path="assets/glucobridge_banner.png", omit_background=True); bp.close()
+
+              ctx = b.new_context(viewport={"width": 1100, "height": 720}, device_scale_factor=1.5, locale="ko-KR")
+              page = ctx.new_page()
+              wake(page, "나의 혈당 기록")
+              page.get_by_role("button", name=re.compile("가상 데이터 불러오기")).click()
+              page.wait_for_timeout(4000)
+              page.evaluate(SCROLL_TOP)
+              page.wait_for_timeout(1000)
+              page.screenshot(path=str(OUT / "home.png"))
+
+              top(page, ".st-key-navigation", -10)
+              page.screenshot(path=str(OUT / "record.png"))
+
+              nav(page, "분석$")
+              page.get_by_text("혈당 측정 분포").first.wait_for(timeout=30000)
+              top(page, "h3:has-text('혈당 측정 분포')", -20)
+              page.wait_for_timeout(2500)
+              page.screenshot(path=str(OUT / "analysis.png"))
+
+              for label, name in [("AI 설명$", "ai_insights"), ("진료 리포트$", "report"), ("커뮤니티$", "community")]:
+                  nav(page, label)
+                  top(page, ".st-key-navigation", 40)
+                  page.screenshot(path=str(OUT / f"{name}.png"))
+              ctx.close()
+
+              m = b.new_context(viewport={"width": 375, "height": 760}, device_scale_factor=2, is_mobile=True, has_touch=True, locale="ko-KR")
+              mp = m.new_page()
+              mp.goto(BASE + "/~/+/", wait_until="domcontentloaded")
+              mp.get_by_text("나의 혈당 기록").first.wait_for(timeout=180000)
+              mp.add_style_tag(content=HIDE); mp.wait_for_timeout(3000)
+              mp.screenshot(path=str(OUT / "mobile.png"))
+              b.close()
+          print("done")
+          CAPTURE_EOF
+      - name: Write README
+        run: |
+          cat > README.md <<'README_EOF'
+          <p align="center">
+            <a href="https://glucobridge-seeun.streamlit.app/"><img src="assets/glucobridge_banner.png" alt="GlucoBridge — 나의 혈당 기록, 더 쉽게 이해하기." width="100%"></a>
+          </p>
+
+          <p align="center">
+            <a href="https://glucobridge-seeun.streamlit.app/"><img src="https://static.streamlit.io/badges/streamlit_badge_black_white.svg" alt="Open in Streamlit"></a>
+            &nbsp;
+            <img src="https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white" alt="Python 3.11+">
+            <img src="https://img.shields.io/badge/Streamlit-1.66-FF4B4B?logo=streamlit&logoColor=white" alt="Streamlit 1.66">
+            <img src="https://img.shields.io/badge/Gemini-API-5a6cee?logo=googlegemini&logoColor=white" alt="Gemini API">
+            <img src="https://img.shields.io/badge/UI-한국어%20%7C%20English-3cc8a0" alt="Korean and English UI">
+          </p>
+
+          <p align="center">
+            <a href="https://glucobridge-seeun.streamlit.app/"><b>▶ 앱 바로 실행하기</b></a>
+            &nbsp;·&nbsp;
+            <a href="#화면-미리보기">화면 미리보기</a>
+            &nbsp;·&nbsp;
+            <a href="#주요-기능">주요 기능</a>
+            &nbsp;·&nbsp;
+            <a href="#로컬-실행">로컬 실행</a>
+            &nbsp;·&nbsp;
+            <a href="#데이터와-개인정보">데이터와 개인정보</a>
+          </p>
+
+          ---
+
+          # GlucoBridge · 혈당 & 생활습관 기록
+
+          혈당·HbA1c를 기록하고, 측정 조건별 통계와 차트로 정리하고, 진료 때 가져갈 리포트까지 만들어 주는 한·영 이중 언어 Streamlit 앱입니다.
+          계산된 통계는 사용자가 동의할 때만 Gemini에 보내 쉬운 말로 설명받을 수 있습니다.
+
+          > **교육·포트폴리오용 프로토타입입니다.** 의료기기가 아니며 진단이나 약·인슐린 용량을 안내하지 않습니다. 실제 환자 데이터를 저장·처리하는 용도로 쓰지 마세요.
+
+          **▶ 바로 실행하기: https://glucobridge-seeun.streamlit.app/**
+
+          > 무료 호스팅이라 한동안 접속이 없으면 앱이 잠들 수 있습니다. "Zzzz" 화면이 보이면 **Yes, get this app back up!** 을 누르고 30초 정도 기다려 주세요.
+          > 처음이라면 첫 화면의 **가상 데이터 불러오기**로 29건의 가상 기록을 넣고 모든 기능을 둘러볼 수 있어요.
+
+          ![GlucoBridge 첫 화면 — 가상 데이터 29건을 불러온 상태](assets/screenshots/home.png)
+
+          ## 화면 미리보기
+
+          | 혈당 데이터 분석 | AI 기록 설명 |
+          | --- | --- |
+          | ![측정 조건별 산점도, 기록 비중, 주간 평균 차트](assets/screenshots/analysis.png) | ![분석 근거 표와 Gemini 전송 동의 체크박스](assets/screenshots/ai_insights.png) |
+          | 입력한 측정값만 점으로 찍고, 측정하지 않은 구간은 이어 그리지 않아요. | 계산된 통계와 질문만, 동의한 경우에만 Gemini로 보내요. |
+
+          | 혈당 기록 | 진료 준비 리포트 |
+          | --- | --- |
+          | ![날짜·시간·측정 조건·방법을 함께 남기는 기록 폼](assets/screenshots/record.png) | ![기간·언어·단위를 골라 만드는 진료 준비 리포트](assets/screenshots/report.png) |
+          | 측정 시각, 공복·식후 조건, 측정 방법을 함께 기록해요. | 한국어·영어 리포트를 HTML로 받아 브라우저에서 PDF로 저장할 수 있어요. |
+
+          <table>
+            <tr>
+              <td width="300"><img src="assets/screenshots/mobile.png" alt="GlucoBridge 모바일 화면" width="280"></td>
+              <td>
+                <b>건강 습관 커뮤니티 (시연용)</b><br><br>
+                <img src="assets/screenshots/community.png" alt="식단·운동·생활습관 게시글과 글쓰기 폼" width="100%"><br><br>
+                식단·운동·생활습관 글과 좋아요·댓글은 <b>현재 세션 안에서만</b> 동작하는 데모예요. 휴대폰 화면에서도 같은 기능을 쓸 수 있어요.
+              </td>
+            </tr>
+          </table>
+
+          > 위 화면의 수치는 모두 앱에 들어 있는 **가상 데이터**입니다. 실제 측정값이 아닙니다.
+
+          ## 주요 기능
+
+          | 메뉴 | 할 수 있는 일 |
+          | --- | --- |
+          | 🩸 **기록** | 혈당·HbA1c를 날짜·시각, 측정 조건(공복·식전·식후·취침 전), 측정 방법(손끝 채혈·CGM·검사실), 메모와 함께 저장 |
+          | 📊 **분석** | 입력한 측정값만 그린 산점도, 조건·방법별 통계(건수·평균·중앙값·최소·최대), 기록 비중, 주간 평균 · mg/dL ⇄ mmol/L 전환 |
+          | ✨ **AI 설명** | 계산된 통계를 Gemini가 쉬운 말로 설명하고 진료 때 물어볼 질문 제안 · 전송 동의 체크 필수 · API 키가 없으면 자동 통계 요약으로 대체 |
+          | 📑 **진료 리포트** | 기간·언어·단위를 골라 한·영 리포트(HTML) 생성 → 브라우저 인쇄로 PDF 저장 · AI 설명은 원할 때만 따로 표시해 포함 |
+          | 💬 **커뮤니티** | 식단·운동·생활습관 글, 좋아요, 댓글 (세션 한정 시연) |
+          | 📦 **데이터** | 전체 기록 CSV 백업·불러오기, 예시 CSV 다운로드 · 이전 VITALOG 프로토타입 CSV와 호환 |
+
+          화면 위쪽에서 **당뇨 관리 / 건강 관리** 모드, **한국어 / English**, **mg/dL / mmol/L** 단위를 바로 바꿀 수 있습니다.
+
+          ## 배포 주소
+
+          | 구분 | 주소 |
+          | --- | --- |
+          | 앱 (Streamlit Community Cloud) | https://glucobridge-seeun.streamlit.app/ |
+          | 소스 코드 | https://github.com/seeun-jang/streamlit-lab |
+
+          ## 프로젝트 구조
+
+          ```text
+          streamlit-lab/
+          ├── app.py                   # 화면, 한·영 UI, 통계·차트, CSV, 리포트, AI 설명, 커뮤니티 데모
+          ├── requirements.txt
+          ├── assets/
+          │   ├── mascot.png           # 하트를 안은 혈액 방울 마스코트
+          │   ├── glucobridge_banner.png
+          │   └── screenshots/         # README용 화면 캡처
+          ├── .streamlit/
+          │   └── config.toml          # 테마 설정
+          └── .devcontainer/           # GitHub Codespaces 실행 환경
+          ```
+
+          ## 로컬 실행
+
+          Python 3.11 이상을 권장합니다.
+
+          ```bash
+          python -m pip install -r requirements.txt
+          streamlit run app.py
+          ```
+
+          ### Gemini AI 설명 켜기 (선택)
+
+          `.streamlit/secrets.toml`을 만들고 키를 넣습니다. 이 파일은 **절대 커밋하지 마세요.**
+
+          ```toml
+          GEMINI_API_KEY = "YOUR_REAL_KEY"
+          GEMINI_MODEL = "gemini-3.8-flash"   # 생략하면 이 모델을 사용
+          ```
+
+          Streamlit Community Cloud에서는 앱의 **Settings → Secrets**에 같은 내용을 넣습니다.
+          키가 없어도 기록·차트·리포트·CSV·커뮤니티 데모는 모두 동작하고, AI 설명 메뉴는 자동 통계 요약을 보여 줍니다.
+
+          ### 빠른 점검
+
+          ```bash
+          python -m py_compile app.py
+          ```
+
+          ## 데이터와 개인정보
+
+          - 기록은 `st.session_state`에만 있어 새로고침·재접속 시 사라질 수 있습니다. 떠나기 전에 **데이터** 메뉴에서 CSV로 백업하세요.
+          - 영구 데이터베이스에 저장하지 않습니다. 개인을 알아볼 수 있는 정보는 입력하지 마세요.
+          - AI 설명은 사용자가 동의했을 때만 **계산된 통계와 질문**을 Gemini로 보냅니다. 메모와 개별 측정값은 자동으로 포함되지 않습니다.
+          - 커뮤니티는 시연용이라 실제 게시글 관리(모더레이션) 기능이 없습니다.
+          - 시간은 한국 표준시(KST, UTC+09:00) 기준으로 저장하고, 리포트에도 시간대를 표시합니다.
+
+          ## 일부러 넣지 않은 것
+
+          - 실제 계정·로그인, 영구 저장소, 공유되는 온라인 커뮤니티
+          - 병원 자동 전송, 의료진 확인, EMR 연동
+          - FHIR R5 내보내기, CGM 기기 연동 (향후 단계 후보)
+          - 실제 의료 경보, 진단, 약·인슐린 권고
+
+          ---
+
+          <details>
+          <summary><b>English summary</b></summary>
+
+          GlucoBridge is a bilingual (Korean / English) Streamlit prototype for a blood-glucose and lifestyle journal: manual glucose and HbA1c logging, grouped statistics and charts of entered readings only, optional Gemini explanations of computed metrics (consent required), print-ready visit reports, CSV backup, and a session-only healthy-habits community demo.
+
+          **Live app:** https://glucobridge-seeun.streamlit.app/
+
+          It is an educational / portfolio prototype, not a medical device. It doesn't diagnose or give dosing advice and is not meant for real patient data.
+
+          </details>
+          README_EOF
+      - name: Render banner and capture screenshots
+        run: python .readme_build/capture.py
+      - name: Commit
+        run: |
+          rm -rf .readme_build
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md assets
+          git commit -m "README: 배너, 실행 링크, 스크린샷 추가 및 내용 전면 수정"
+          git push
